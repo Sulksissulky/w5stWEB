@@ -1,0 +1,1177 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Discord Webhook Relay</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        discord: {
+                            bg: '#313338',
+                            darker: '#2b2d31',
+                            darkest: '#1e1f22',
+                            input: '#383a40',
+                            blurple: '#5865F2',
+                            blurpleHover: '#4752C4',
+                            green: '#23a559',
+                            red: '#da373c',
+                            text: '#dbdee1',
+                            muted: '#949ba4',
+                            header: '#f2f3f5'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-discord-darkest text-discord-text font-sans min-h-screen flex flex-col selection:bg-discord-blurple selection:text-white">
+
+    <!-- Global Toast Notification Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-discord-darker border-b border-black/20 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <!-- Brand & Dynamic Site Title -->
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-discord-blurple flex items-center justify-center shadow-lg shadow-discord-blurple/20 shrink-0">
+                    <i data-lucide="webhook" class="w-6 h-6 text-white"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h1 id="headerSiteTitle" class="text-discord-header font-bold text-base sm:text-lg leading-tight truncate">Webhook Relay</h1>
+                        <span id="webhookStatusBadge" class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-discord-darkest text-discord-muted border border-white/5">
+                            <span id="webhookStatusDot" class="w-2 h-2 rounded-full bg-discord-red"></span>
+                            <span id="webhookStatusLabel">Unconfigured</span>
+                        </span>
+                    </div>
+                    <p id="headerWelcomeMsg" class="text-xs text-discord-muted truncate">Authenticated Discord Webhook Gateway</p>
+                </div>
+            </div>
+
+            <!-- Right Header Controls (Visible when signed in) -->
+            <div id="userHeaderControls" class="hidden flex items-center gap-2.5 sm:gap-3 shrink-0">
+                <!-- Admin Setup Button (Shown to Admins or when site has no Admin yet) -->
+                <button id="toggleAdminBtn" type="button" class="hidden flex items-center gap-2 px-3 py-2 rounded-xl bg-discord-input hover:bg-white/10 text-xs sm:text-sm font-medium text-discord-header transition-colors border border-white/5">
+                    <i data-lucide="shield" class="w-4 h-4 text-amber-400"></i>
+                    <span id="adminBtnText" class="hidden md:inline">Admin Settings</span>
+                </button>
+
+                <!-- User Profile Pill -->
+                <div class="flex items-center gap-2.5 bg-discord-darkest/80 pl-2 pr-3 py-1.5 rounded-xl border border-white/5">
+                    <img id="headerUserAvatar" src="https://placehold.co/64x64/5865F2/FFFFFF?text=U" alt="Profile" onerror="this.onerror=null; this.src='https://placehold.co/64x64/5865F2/FFFFFF?text=U';" class="w-7 h-7 rounded-full object-cover bg-discord-blurple">
+                    <div class="hidden sm:block text-left leading-tight">
+                        <div class="flex items-center gap-1.5">
+                            <span id="headerUserName" class="text-xs font-semibold text-discord-header max-w-[120px] truncate">User</span>
+                            <span id="headerAdminTag" class="hidden text-[10px] font-bold uppercase px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">Admin</span>
+                        </div>
+                        <span id="headerUserEmail" class="text-[11px] text-discord-muted block max-w-[140px] truncate">user@example.com</span>
+                    </div>
+                </div>
+
+                <!-- Sign Out Button -->
+                <button id="signOutBtn" type="button" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-discord-input hover:bg-discord-red/20 hover:text-discord-red text-discord-muted text-xs sm:text-sm font-medium transition-colors" title="Sign Out">
+                    <i data-lucide="log-out" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Sign Out</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Initial Loading Screen -->
+    <div id="loadingView" class="flex-1 flex flex-col items-center justify-center p-6">
+        <div class="w-12 h-12 rounded-2xl bg-discord-blurple/20 border border-discord-blurple/40 flex items-center justify-center animate-pulse mb-4">
+            <i data-lucide="loader-2" class="w-6 h-6 text-discord-blurple animate-spin"></i>
+        </div>
+        <p class="text-sm text-discord-muted font-medium">Connecting to workspace...</p>
+    </div>
+
+    <!-- Authentication Gate View (Shown when logged out or anonymous) -->
+    <section id="authView" class="hidden flex-1 flex items-center justify-center px-4 py-10">
+        <div class="w-full max-w-md bg-discord-darker rounded-2xl border border-white/10 shadow-2xl p-6 sm:p-8 space-y-6">
+            <div class="text-center space-y-2">
+                <div class="w-14 h-14 rounded-2xl bg-discord-blurple mx-auto flex items-center justify-center shadow-lg shadow-discord-blurple/30 mb-3">
+                    <i data-lucide="message-square-plus" class="w-7 h-7 text-white"></i>
+                </div>
+                <h2 class="text-2xl font-bold text-discord-header">Welcome!</h2>
+                <p class="text-sm text-discord-muted">Sign in with your Google account to send messages to the Discord webhook.</p>
+            </div>
+
+            <div id="authErrorBox" class="hidden rounded-xl p-3 bg-discord-red/15 border border-discord-red/40 text-red-200 text-xs flex items-start gap-2">
+                <i data-lucide="alert-circle" class="w-4 h-4 text-discord-red shrink-0 mt-0.5"></i>
+                <span id="authErrorText"></span>
+            </div>
+
+            <!-- Google Sign-In Button -->
+            <button type="button" id="googleSignInBtn" class="w-full flex items-center justify-center gap-3 bg-white hover:bg-gray-100 text-gray-900 font-semibold text-sm py-3.5 px-4 rounded-xl transition-all shadow-lg active:scale-[0.99]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                    <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+                </svg>
+                <span>Sign in with Google</span>
+            </button>
+
+            <p class="text-[11px] text-center text-discord-muted leading-relaxed">
+                The first Google account to sign in can claim Admin ownership to configure the shared Discord Webhook URL.
+            </p>
+        </div>
+    </section>
+
+    <!-- Main Authenticated Workspace -->
+    <main id="appView" class="hidden flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+
+        <!-- First-Time Setup Prompt Banner (Shown if no Admin has claimed the site yet) -->
+        <div id="claimAdminBanner" class="hidden bg-discord-blurple/15 border border-discord-blurple/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-start gap-3.5">
+                <div class="w-10 h-10 rounded-xl bg-discord-blurple flex items-center justify-center shrink-0">
+                    <i data-lucide="crown" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h3 class="text-discord-header font-semibold text-sm sm:text-base">No Admin Configured Yet</h3>
+                    <p class="text-xs sm:text-sm text-discord-text/90 mt-0.5">
+                        Claim ownership of this Webhook Relay to set the shared Discord Webhook URL, site title, and cooldown settings.
+                    </p>
+                </div>
+            </div>
+            <button id="claimAdminBtn" type="button" class="w-full sm:w-auto shrink-0 bg-discord-blurple hover:bg-discord-blurpleHover text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors shadow-lg shadow-discord-blurple/20">
+                Claim Admin & Setup
+            </button>
+        </div>
+
+        <!-- Admin Configuration Panel (Only visible to Admin) -->
+        <section id="adminPanel" class="hidden bg-discord-darker rounded-2xl border border-amber-500/30 shadow-xl overflow-hidden">
+            <div class="p-5 sm:p-6 space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-4">
+                    <div class="flex items-center gap-2.5">
+                        <i data-lucide="shield-check" class="w-5 h-5 text-amber-400"></i>
+                        <h2 class="text-discord-header font-semibold text-base">Owner / Admin Configuration</h2>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 font-medium">
+                            Cloud Synced
+                        </span>
+                        <button type="button" id="closeAdminPanelBtn" class="text-discord-muted hover:text-discord-header p-1 rounded-lg">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <form id="adminConfigForm" class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <label for="adminSiteTitleInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                Site Title
+                            </label>
+                            <input type="text" id="adminSiteTitleInput" maxlength="60" placeholder="Webhook Relay" class="w-full bg-discord-darkest text-discord-header text-sm rounded-xl px-4 py-2.5 border border-white/10 focus:border-discord-blurple focus:outline-none">
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="adminCooldownInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                User Cooldown (Seconds)
+                            </label>
+                            <input type="number" id="adminCooldownInput" min="0" max="3600" value="5" class="w-full bg-discord-darkest text-discord-header text-sm rounded-xl px-4 py-2.5 border border-white/10 focus:border-discord-blurple focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label for="adminWelcomeInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                            Header Subtitle / Welcome Banner
+                        </label>
+                        <input type="text" id="adminWelcomeInput" maxlength="140" placeholder="Send a message directly to our Discord server!" class="w-full bg-discord-darkest text-discord-header text-sm rounded-xl px-4 py-2.5 border border-white/10 focus:border-discord-blurple focus:outline-none">
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label for="adminWebhookUrlInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                            Shared Discord Webhook URL <span class="text-discord-red">*</span>
+                        </label>
+                        <div class="relative">
+                            <input type="password" id="adminWebhookUrlInput" placeholder="https://discord.com/api/webhooks/..." class="w-full bg-discord-darkest text-discord-header text-sm rounded-xl px-4 py-3 pr-11 border border-white/10 focus:border-discord-blurple focus:outline-none">
+                            <button type="button" id="toggleWebhookVisibilityBtn" class="absolute right-3 top-1/2 -translate-y-1/2 text-discord-muted hover:text-discord-header p-1">
+                                <i data-lucide="eye" class="w-4 h-4" id="webhookVisIcon"></i>
+                            </button>
+                        </div>
+                        <p class="text-xs text-discord-muted">
+                            Regular visitors never see this URL in the interface—only the configured relay is used when they click Send.
+                        </p>
+                    </div>
+
+                    <!-- Production Security Note -->
+                    <div class="bg-discord-darkest/80 border border-white/5 rounded-xl p-4 text-xs text-discord-muted space-y-1.5 leading-relaxed">
+                        <p class="font-semibold text-discord-text flex items-center gap-1.5">
+                            <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-400"></i>
+                            Production Security Tip
+                        </p>
+                        <p>
+                            When deploying publicly, lock down your database rules so only your Admin UID (<code id="adminUidDisplay" class="text-discord-text bg-black/30 px-1.5 py-0.5 rounded select-all">loading...</code>) can write to <code class="text-discord-text">config/settings</code> or delete entries in <code class="text-discord-text">messages</code>. For complete server-side URL concealment, pair this frontend with a Cloud Function proxy.
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-end gap-3 pt-1">
+                        <button type="submit" id="saveAdminConfigBtn" class="flex items-center gap-2 bg-discord-blurple hover:bg-discord-blurpleHover text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors">
+                            <i data-lucide="save" class="w-4 h-4"></i>
+                            <span>Save Configuration</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- Main Workspace Grid: Composer (Left) & Preview + History (Right) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Left Column: Message Composer -->
+            <div class="lg:col-span-7 space-y-6">
+                <form id="webhookForm" class="bg-discord-darker rounded-2xl border border-white/10 shadow-xl p-5 sm:p-6 space-y-6">
+                    
+                    <!-- Optional Custom Webhook Override Accordion for Testing -->
+                    <div class="bg-discord-darkest/60 rounded-xl border border-white/5 overflow-hidden">
+                        <button type="button" id="toggleCustomOverrideBtn" class="w-full px-4 py-3 flex items-center justify-between text-xs font-medium text-discord-muted hover:text-discord-header transition-colors">
+                            <span class="flex items-center gap-2">
+                                <i data-lucide="sliders" class="w-4 h-4 text-discord-blurple"></i>
+                                <span>Destination: <strong id="destinationSummaryText" class="text-discord-text">Server Default Webhook</strong></span>
+                            </span>
+                            <span class="text-discord-blurple hover:underline">Custom URL Override</span>
+                        </button>
+                        <div id="customOverrideContainer" class="hidden px-4 pb-4 pt-1 border-t border-white/5 space-y-2">
+                            <label for="customWebhookOverrideInput" class="block text-[11px] font-bold uppercase tracking-wider text-discord-muted">
+                                Personal Test Webhook URL (Optional)
+                            </label>
+                            <input type="url" id="customWebhookOverrideInput" placeholder="Leave blank to use the site's configured webhook..." class="w-full bg-discord-input text-discord-header placeholder-discord-muted/50 text-xs rounded-lg px-3 py-2 border border-white/10 focus:border-discord-blurple focus:outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Sender Identity Overrides -->
+                    <div class="space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-discord-header font-semibold text-base flex items-center gap-2">
+                                <i data-lucide="user-check" class="w-5 h-5 text-discord-blurple"></i>
+                                <span>Sender Appearance</span>
+                            </h2>
+                            <button type="button" id="syncProfileBtn" class="text-xs text-discord-blurple hover:underline font-medium">
+                                Reset to Profile
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="space-y-1.5">
+                                <label for="usernameInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                    Display Username
+                                </label>
+                                <input type="text" id="usernameInput" maxlength="80" placeholder="Your display name" class="w-full bg-discord-input text-discord-header placeholder-discord-muted/60 text-sm rounded-xl px-3.5 py-2.5 border border-transparent focus:border-discord-blurple focus:outline-none transition-colors">
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label for="avatarInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                    Avatar URL
+                                </label>
+                                <input type="url" id="avatarInput" placeholder="https://example.com/avatar.png" class="w-full bg-discord-input text-discord-header placeholder-discord-muted/60 text-sm rounded-xl px-3.5 py-2.5 border border-transparent focus:border-discord-blurple focus:outline-none transition-colors">
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr class="border-white/10">
+
+                    <!-- Message Content -->
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between">
+                            <label for="contentInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                Message Content
+                            </label>
+                            <span id="charCounter" class="text-xs font-medium text-discord-muted">0 / 2000</span>
+                        </div>
+                        <textarea id="contentInput" rows="4" maxlength="2000" placeholder="Write your message here... Supports Discord markdown (**bold**, *italic*, `code`)." class="w-full bg-discord-input text-discord-header placeholder-discord-muted/60 text-sm rounded-xl p-3.5 border border-transparent focus:border-discord-blurple focus:outline-none transition-colors resize-y"></textarea>
+                    </div>
+
+                    <hr class="border-white/10">
+
+                    <!-- Optional Rich Embed Builder -->
+                    <div class="space-y-4">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="layout-template" class="w-5 h-5 text-discord-blurple"></i>
+                                <span class="text-discord-header font-semibold text-base">Rich Embed</span>
+                            </div>
+
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="enableEmbedToggle" class="sr-only peer">
+                                <div class="w-11 h-6 bg-discord-darkest peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-discord-muted peer-checked:after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-discord-blurple"></div>
+                                <span class="ml-2.5 text-xs font-medium text-discord-muted">Include Embed</span>
+                            </label>
+                        </div>
+
+                        <div id="embedFieldsContainer" class="hidden space-y-4 bg-discord-darkest/60 p-4 rounded-xl border border-white/5">
+                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                                <div class="sm:col-span-9 space-y-1.5">
+                                    <label for="embedTitleInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                        Embed Title
+                                    </label>
+                                    <input type="text" id="embedTitleInput" maxlength="256" placeholder="Announcement or Subject" class="w-full bg-discord-input text-discord-header placeholder-discord-muted/60 text-sm rounded-xl px-3.5 py-2.5 border border-transparent focus:border-discord-blurple focus:outline-none transition-colors">
+                                </div>
+
+                                <div class="sm:col-span-3 space-y-1.5">
+                                    <label for="embedColorInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                        Accent Color
+                                    </label>
+                                    <div class="flex items-center gap-2 bg-discord-input rounded-xl px-2.5 py-1.5 h-[42px]">
+                                        <input type="color" id="embedColorInput" value="#5865F2" class="w-7 h-7 rounded cursor-pointer bg-transparent border-0 p-0">
+                                        <span id="embedColorHex" class="text-xs font-mono text-discord-text uppercase">#5865F2</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label for="embedDescInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                    Embed Description
+                                </label>
+                                <textarea id="embedDescInput" rows="3" maxlength="4096" placeholder="Detailed message body inside the embed card..." class="w-full bg-discord-input text-discord-header placeholder-discord-muted/60 text-sm rounded-xl p-3.5 border border-transparent focus:border-discord-blurple focus:outline-none transition-colors resize-y"></textarea>
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label for="embedFooterInput" class="block text-xs font-bold uppercase tracking-wider text-discord-muted">
+                                    Footer Text
+                                </label>
+                                <input type="text" id="embedFooterInput" maxlength="2048" placeholder="e.g., Sent via Webhook Relay" class="w-full bg-discord-input text-discord-header placeholder-discord-muted/60 text-sm rounded-xl px-3.5 py-2.5 border border-transparent focus:border-discord-blurple focus:outline-none transition-colors">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Submit Controls -->
+                    <div class="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
+                        <button type="button" id="resetFormBtn" class="w-full sm:w-auto px-4 py-3 rounded-xl text-sm font-medium text-discord-muted hover:text-discord-header hover:bg-white/5 transition-colors">
+                            Clear Message
+                        </button>
+
+                        <button type="submit" id="sendBtn" class="w-full sm:w-auto flex-1 sm:max-w-xs flex items-center justify-center gap-2 bg-discord-blurple hover:bg-discord-blurpleHover disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm px-6 py-3.5 rounded-xl shadow-lg shadow-discord-blurple/25 transition-all active:scale-[0.99]">
+                            <i data-lucide="send" class="w-4 h-4"></i>
+                            <span id="sendBtnText">Send to Discord</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Right Column: Live Discord Preview & Cloud Message Activity Log -->
+            <aside class="lg:col-span-5 space-y-6">
+                
+                <!-- Live Discord Preview Card -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between px-1">
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-discord-muted flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-discord-green animate-pulse"></span>
+                            Live Discord Preview
+                        </h2>
+                        <span class="text-xs text-discord-muted">Dark Theme</span>
+                    </div>
+
+                    <div class="bg-discord-bg rounded-2xl border border-white/10 shadow-xl overflow-hidden">
+                        <div class="bg-discord-darker/80 px-4 py-3 border-b border-black/20 flex items-center gap-2">
+                            <i data-lucide="hash" class="w-5 h-5 text-discord-muted"></i>
+                            <span class="font-semibold text-discord-header text-sm">webhook-feed</span>
+                        </div>
+
+                        <div class="p-4 sm:p-5 min-h-[180px] flex flex-col justify-center">
+                            <div class="flex items-start gap-3.5">
+                                <img id="previewAvatar" src="https://placehold.co/80x80/5865F2/FFFFFF?text=BOT" alt="Avatar" onerror="this.onerror=null; this.src='https://placehold.co/80x80/5865F2/FFFFFF?text=BOT';" class="w-10 h-10 rounded-full object-cover shrink-0 bg-discord-blurple mt-0.5">
+
+                                <div class="flex-1 min-w-0 space-y-1">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span id="previewUsername" class="font-semibold text-discord-header text-[15px]">Webhook Bot</span>
+                                        <span class="bg-discord-blurple text-white text-[10px] font-bold px-1.5 py-0.5 rounded-[4px] uppercase tracking-wide leading-none">APP</span>
+                                        <span id="previewTimestamp" class="text-xs text-discord-muted ml-1">Today at 12:00 PM</span>
+                                    </div>
+
+                                    <div id="previewContent" class="text-discord-text text-[15px] leading-[1.375rem] whitespace-pre-wrap break-words">
+                                        <span class="text-discord-muted italic text-sm">Your message preview will appear here...</span>
+                                    </div>
+
+                                    <div id="previewEmbed" class="hidden mt-2 bg-discord-darker rounded-[4px] border-l-4 border-[#5865F2] p-3.5 max-w-full space-y-2 shadow-sm">
+                                        <div id="previewEmbedTitle" class="font-semibold text-discord-header text-sm break-words"></div>
+                                        <div id="previewEmbedDesc" class="text-discord-text text-xs leading-relaxed whitespace-pre-wrap break-words"></div>
+                                        <div id="previewEmbedFooter" class="text-[11px] text-discord-muted pt-1 border-t border-white/5 break-words"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cloud Message History / Activity Log -->
+                <div class="bg-discord-darker rounded-2xl border border-white/10 shadow-xl overflow-hidden flex flex-col">
+                    <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="history" class="w-4 h-4 text-discord-blurple"></i>
+                            <h3 class="text-sm font-semibold text-discord-header">Recent Activity Log</h3>
+                        </div>
+                        <span id="historyCountBadge" class="text-xs px-2 py-0.5 rounded-full bg-discord-darkest text-discord-muted font-medium">
+                            0 sent
+                        </span>
+                    </div>
+
+                    <div id="messageHistoryList" class="p-4 space-y-3 max-h-[380px] overflow-y-auto">
+                        <div class="text-center py-8 text-xs text-discord-muted">
+                            No messages logged yet. Send one to see it appear here!
+                        </div>
+                    </div>
+                </div>
+
+            </aside>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-white/5 py-5 text-center text-xs text-discord-muted">
+        <p>Authenticated Discord Webhook Relay &bull; Real-time Cloud Sync</p>
+    </footer>
+
+    <!-- Firebase SDKs & Application Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInWithCustomToken, 
+            onAuthStateChanged,
+            GoogleAuthProvider,
+            signInWithPopup,
+            signOut
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            setDoc, 
+            addDoc, 
+            deleteDoc, 
+            onSnapshot, 
+            collection 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Initialize Lucide icons immediately
+        lucide.createIcons();
+
+        // Environment configuration
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // Firestore Collection & Document References (Strict Path Rule)
+        const configDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'config', 'settings');
+        const messagesColRef = collection(db, 'artifacts', appId, 'public', 'data', 'messages');
+
+        // Global Application State
+        let currentUser = null;
+        let siteConfig = {
+            webhookUrl: '',
+            siteTitle: 'Webhook Relay',
+            welcomeMessage: 'Send custom messages & embeds to our Discord server',
+            cooldownSeconds: 5,
+            adminUid: null,
+            adminEmail: null
+        };
+        let isAdmin = false;
+        let hasAnyAdmin = false;
+        let lastSentTimestamp = 0;
+        let unsubConfig = null;
+        let unsubMessages = null;
+
+        const DEFAULT_AVATAR = "https://placehold.co/80x80/5865F2/FFFFFF?text=BOT";
+
+        // DOM References
+        const loadingView = document.getElementById('loadingView');
+        const authView = document.getElementById('authView');
+        const appView = document.getElementById('appView');
+        const userHeaderControls = document.getElementById('userHeaderControls');
+
+        const headerSiteTitle = document.getElementById('headerSiteTitle');
+        const headerWelcomeMsg = document.getElementById('headerWelcomeMsg');
+        const webhookStatusBadge = document.getElementById('webhookStatusBadge');
+        const webhookStatusDot = document.getElementById('webhookStatusDot');
+        const webhookStatusLabel = document.getElementById('webhookStatusLabel');
+
+        const headerUserAvatar = document.getElementById('headerUserAvatar');
+        const headerUserName = document.getElementById('headerUserName');
+        const headerUserEmail = document.getElementById('headerUserEmail');
+        const headerAdminTag = document.getElementById('headerAdminTag');
+        const toggleAdminBtn = document.getElementById('toggleAdminBtn');
+        const signOutBtn = document.getElementById('signOutBtn');
+
+        // Auth View Elements
+        const authErrorBox = document.getElementById('authErrorBox');
+        const authErrorText = document.getElementById('authErrorText');
+        const googleSignInBtn = document.getElementById('googleSignInBtn');
+
+        // Admin Elements
+        const claimAdminBanner = document.getElementById('claimAdminBanner');
+        const claimAdminBtn = document.getElementById('claimAdminBtn');
+        const adminPanel = document.getElementById('adminPanel');
+        const closeAdminPanelBtn = document.getElementById('closeAdminPanelBtn');
+        const adminConfigForm = document.getElementById('adminConfigForm');
+        const adminSiteTitleInput = document.getElementById('adminSiteTitleInput');
+        const adminCooldownInput = document.getElementById('adminCooldownInput');
+        const adminWelcomeInput = document.getElementById('adminWelcomeInput');
+        const adminWebhookUrlInput = document.getElementById('adminWebhookUrlInput');
+        const toggleWebhookVisibilityBtn = document.getElementById('toggleWebhookVisibilityBtn');
+        const webhookVisIcon = document.getElementById('webhookVisIcon');
+        const adminUidDisplay = document.getElementById('adminUidDisplay');
+        const saveAdminConfigBtn = document.getElementById('saveAdminConfigBtn');
+
+        // Composer Elements
+        const webhookForm = document.getElementById('webhookForm');
+        const toggleCustomOverrideBtn = document.getElementById('toggleCustomOverrideBtn');
+        const customOverrideContainer = document.getElementById('customOverrideContainer');
+        const customWebhookOverrideInput = document.getElementById('customWebhookOverrideInput');
+        const destinationSummaryText = document.getElementById('destinationSummaryText');
+        const syncProfileBtn = document.getElementById('syncProfileBtn');
+        const usernameInput = document.getElementById('usernameInput');
+        const avatarInput = document.getElementById('avatarInput');
+        const contentInput = document.getElementById('contentInput');
+        const charCounter = document.getElementById('charCounter');
+        const enableEmbedToggle = document.getElementById('enableEmbedToggle');
+        const embedFieldsContainer = document.getElementById('embedFieldsContainer');
+        const embedTitleInput = document.getElementById('embedTitleInput');
+        const embedColorInput = document.getElementById('embedColorInput');
+        const embedColorHex = document.getElementById('embedColorHex');
+        const embedDescInput = document.getElementById('embedDescInput');
+        const embedFooterInput = document.getElementById('embedFooterInput');
+        const resetFormBtn = document.getElementById('resetFormBtn');
+        const sendBtn = document.getElementById('sendBtn');
+        const sendBtnText = document.getElementById('sendBtnText');
+
+        // Preview & History Elements
+        const previewAvatar = document.getElementById('previewAvatar');
+        const previewUsername = document.getElementById('previewUsername');
+        const previewTimestamp = document.getElementById('previewTimestamp');
+        const previewContent = document.getElementById('previewContent');
+        const previewEmbed = document.getElementById('previewEmbed');
+        const previewEmbedTitle = document.getElementById('previewEmbedTitle');
+        const previewEmbedDesc = document.getElementById('previewEmbedDesc');
+        const previewEmbedFooter = document.getElementById('previewEmbedFooter');
+        const messageHistoryList = document.getElementById('messageHistoryList');
+        const historyCountBadge = document.getElementById('historyCountBadge');
+
+        /**
+         * Custom Non-Blocking Toast Notification System
+         */
+        function showToast(type, title, message) {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const isSuccess = type === 'success';
+            const isWarning = type === 'warning';
+
+            let borderClass = 'border-discord-blurple/50';
+            let iconName = 'info';
+            let iconColor = 'text-discord-blurple';
+
+            if (isSuccess) {
+                borderClass = 'border-discord-green/50';
+                iconName = 'check-circle-2';
+                iconColor = 'text-discord-green';
+            } else if (type === 'error') {
+                borderClass = 'border-discord-red/50';
+                iconName = 'alert-circle';
+                iconColor = 'text-discord-red';
+            } else if (isWarning) {
+                borderClass = 'border-amber-500/50';
+                iconName = 'alert-triangle';
+                iconColor = 'text-amber-400';
+            }
+
+            toast.className = `pointer-events-auto bg-discord-darker ${borderClass} border rounded-xl p-3.5 shadow-2xl flex items-start gap-3 transition-all duration-300 translate-y-2 opacity-0`;
+            toast.innerHTML = `
+                <i data-lucide="${iconName}" class="w-5 h-5 ${iconColor} shrink-0 mt-0.5"></i>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-semibold text-discord-header">${escapeHtml(title)}</p>
+                    <p class="text-xs text-discord-muted mt-0.5 break-words">${escapeHtml(message)}</p>
+                </div>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 4500);
+        }
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str || '';
+            return div.innerHTML;
+        }
+
+        function isValidWebhookUrl(url) {
+            if (!url) return false;
+            return /^https:\/\/(ptb\.|canary\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/i.test(url.trim());
+        }
+
+        /**
+         * Initializes authentication (checks custom token first, otherwise shows login screen)
+         */
+        async function bootstrapAuth() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                }
+            } catch (err) {
+                console.warn("Initial token auth skipped:", err.message);
+            }
+
+            onAuthStateChanged(auth, (user) => {
+                loadingView.classList.add('hidden');
+
+                // Treat anonymous users without email/provider as logged out so real login/signup is presented
+                if (user && !user.isAnonymous) {
+                    currentUser = user;
+                    renderAuthenticatedUI(user);
+                    startFirestoreListeners();
+                } else {
+                    currentUser = null;
+                    stopFirestoreListeners();
+                    renderLoggedOutUI();
+                }
+            });
+        }
+
+        function renderLoggedOutUI() {
+            appView.classList.add('hidden');
+            userHeaderControls.classList.add('hidden');
+            webhookStatusBadge.classList.add('hidden');
+            authView.classList.remove('hidden');
+            headerSiteTitle.textContent = "Webhook Relay";
+            headerWelcomeMsg.textContent = "Sign in to access the Discord Webhook Gateway";
+        }
+
+        function renderAuthenticatedUI(user) {
+            authView.classList.add('hidden');
+            appView.classList.remove('hidden');
+            userHeaderControls.classList.remove('hidden');
+            webhookStatusBadge.classList.remove('hidden');
+            webhookStatusBadge.classList.add('inline-flex');
+
+            const displayName = user.displayName || (user.email ? user.email.split('@')[0] : 'Member');
+            const avatarUrl = user.photoURL || `https://placehold.co/80x80/5865F2/FFFFFF?text=${encodeURIComponent(displayName.charAt(0).toUpperCase())}`;
+
+            headerUserName.textContent = displayName;
+            headerUserEmail.textContent = user.email || user.uid;
+            headerUserAvatar.src = avatarUrl;
+            adminUidDisplay.textContent = user.uid;
+
+            // Pre-fill composer username & avatar from user's account
+            if (!usernameInput.value) usernameInput.value = displayName;
+            if (!avatarInput.value && user.photoURL) avatarInput.value = user.photoURL;
+
+            updateLivePreview();
+        }
+
+        /**
+         * Subscribes to Firestore config & messages once authenticated
+         */
+        function startFirestoreListeners() {
+            if (!currentUser) return;
+            stopFirestoreListeners();
+
+            // 1. Listen to Shared Site & Webhook Configuration
+            unsubConfig = onSnapshot(configDocRef, (snapshot) => {
+                if (snapshot.exists()) {
+                    const data = snapshot.data();
+                    siteConfig = {
+                        webhookUrl: data.webhookUrl || '',
+                        siteTitle: data.siteTitle || 'Webhook Relay',
+                        welcomeMessage: data.welcomeMessage || 'Send custom messages & embeds to our Discord server',
+                        cooldownSeconds: typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 5,
+                        adminUid: data.adminUid || null,
+                        adminEmail: data.adminEmail || null
+                    };
+                } else {
+                    siteConfig = {
+                        webhookUrl: '',
+                        siteTitle: 'Webhook Relay',
+                        welcomeMessage: 'Send custom messages & embeds to our Discord server',
+                        cooldownSeconds: 5,
+                        adminUid: null,
+                        adminEmail: null
+                    };
+                }
+
+                hasAnyAdmin = Boolean(siteConfig.adminUid);
+                isAdmin = Boolean(currentUser && siteConfig.adminUid === currentUser.uid);
+
+                applySiteConfigToUI();
+            }, (error) => {
+                console.error("Config snapshot error:", error);
+                showToast('error', 'Sync Error', 'Unable to load site settings from cloud.');
+            });
+
+            // 2. Listen to Sent Messages History (No compound queries; sort in JS memory)
+            unsubMessages = onSnapshot(messagesColRef, (snapshot) => {
+                const items = [];
+                snapshot.forEach((docSnap) => {
+                    items.push({ id: docSnap.id, ...docSnap.data() });
+                });
+
+                // Sort newest first in JavaScript memory
+                items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+                renderMessageHistory(items);
+            }, (error) => {
+                console.error("Messages snapshot error:", error);
+            });
+        }
+
+        function stopFirestoreListeners() {
+            if (unsubConfig) {
+                unsubConfig();
+                unsubConfig = null;
+            }
+            if (unsubMessages) {
+                unsubMessages();
+                unsubMessages = null;
+            }
+        }
+
+        /**
+         * Updates UI elements based on shared Firestore siteConfig & user role
+         */
+        function applySiteConfigToUI() {
+            headerSiteTitle.textContent = siteConfig.siteTitle;
+            headerWelcomeMsg.textContent = siteConfig.welcomeMessage;
+
+            const isReady = isValidWebhookUrl(siteConfig.webhookUrl);
+            if (isReady) {
+                webhookStatusDot.className = 'w-2 h-2 rounded-full bg-discord-green';
+                webhookStatusLabel.textContent = 'Relay Active';
+            } else {
+                webhookStatusDot.className = 'w-2 h-2 rounded-full bg-discord-red';
+                webhookStatusLabel.textContent = 'Awaiting Setup';
+            }
+
+            // Role-based UI visibility
+            if (!hasAnyAdmin) {
+                claimAdminBanner.classList.remove('hidden');
+                toggleAdminBtn.classList.add('hidden');
+                adminPanel.classList.add('hidden');
+                headerAdminTag.classList.add('hidden');
+            } else if (isAdmin) {
+                claimAdminBanner.classList.add('hidden');
+                toggleAdminBtn.classList.remove('hidden');
+                headerAdminTag.classList.remove('hidden');
+
+                // Populate Admin form fields
+                adminSiteTitleInput.value = siteConfig.siteTitle;
+                adminWelcomeInput.value = siteConfig.welcomeMessage;
+                adminCooldownInput.value = siteConfig.cooldownSeconds;
+                adminWebhookUrlInput.value = siteConfig.webhookUrl;
+
+                // Automatically open Admin Panel if webhook isn't configured yet
+                if (!isReady) {
+                    adminPanel.classList.remove('hidden');
+                }
+            } else {
+                // Standard non-admin visitor
+                claimAdminBanner.classList.add('hidden');
+                toggleAdminBtn.classList.add('hidden');
+                adminPanel.classList.add('hidden');
+                headerAdminTag.classList.add('hidden');
+            }
+
+            updateDestinationSummary();
+        }
+
+        function updateDestinationSummary() {
+            const overrideVal = customWebhookOverrideInput.value.trim();
+            if (overrideVal) {
+                destinationSummaryText.textContent = "Custom Override Webhook URL";
+                destinationSummaryText.className = "text-amber-300";
+            } else if (isValidWebhookUrl(siteConfig.webhookUrl)) {
+                destinationSummaryText.textContent = `${siteConfig.siteTitle} (Configured Relay)`;
+                destinationSummaryText.className = "text-discord-green";
+            } else {
+                destinationSummaryText.textContent = "Not Configured Yet";
+                destinationSummaryText.className = "text-discord-red";
+            }
+        }
+
+        /**
+         * Renders the Recent Activity Log from Firestore
+         */
+        function renderMessageHistory(messages) {
+            historyCountBadge.textContent = `${messages.length} sent`;
+
+            if (messages.length === 0) {
+                messageHistoryList.innerHTML = `
+                    <div class="text-center py-8 text-xs text-discord-muted">
+                        No messages logged yet. Send one to see it appear here!
+                    </div>
+                `;
+                return;
+            }
+
+            messageHistoryList.innerHTML = messages.slice(0, 30).map((msg) => {
+                const timeText = msg.createdAtMs 
+                    ? new Date(msg.createdAtMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : 'Just now';
+                const dateText = msg.createdAtMs
+                    ? new Date(msg.createdAtMs).toLocaleDateString([], { month: 'short', day: 'numeric' })
+                    : '';
+                const previewText = msg.content || (msg.embedTitle ? `[Embed] ${msg.embedTitle}` : '[Embed Message]');
+                const canDelete = isAdmin || (currentUser && msg.senderUid === currentUser.uid);
+
+                return `
+                    <div class="bg-discord-darkest/80 rounded-xl p-3 border border-white/5 space-y-1.5 group">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-xs font-semibold text-discord-header truncate">${escapeHtml(msg.webhookUsername || msg.senderName || 'User')}</span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-discord-green/15 text-discord-green font-medium">Delivered</span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <span class="text-[11px] text-discord-muted">${dateText} ${timeText}</span>
+                                ${canDelete ? `
+                                    <button type="button" data-delete-id="${escapeHtml(msg.id)}" class="delete-msg-btn text-discord-muted hover:text-discord-red p-1 rounded transition-colors" title="Delete log entry">
+                                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                        <p class="text-xs text-discord-text/90 line-clamp-2 break-words">${escapeHtml(previewText)}</p>
+                        <div class="text-[10px] text-discord-muted">
+                            Account: ${escapeHtml(msg.senderName || 'Verified User')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+
+            // Attach delete handlers
+            document.querySelectorAll('.delete-msg-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    if (!currentUser) return;
+                    const docId = btn.getAttribute('data-delete-id');
+                    try {
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'messages', docId));
+                        showToast('success', 'Log Removed', 'Message entry deleted from activity history.');
+                    } catch (err) {
+                        showToast('error', 'Delete Failed', err.message);
+                    }
+                });
+            });
+        }
+
+        // --- Authentication Event Handlers ---
+
+        googleSignInBtn.addEventListener('click', async () => {
+            authErrorBox.classList.add('hidden');
+            googleSignInBtn.disabled = true;
+            const provider = new GoogleAuthProvider();
+            try {
+                await signInWithPopup(auth, provider);
+                showToast('success', 'Google Sign-In Complete', 'You are now signed in.');
+            } catch (err) {
+                authErrorText.textContent = err.message.replace('Firebase: ', '');
+                authErrorBox.classList.remove('hidden');
+            } finally {
+                googleSignInBtn.disabled = false;
+            }
+        });
+
+        signOutBtn.addEventListener('click', async () => {
+            try {
+                await signOut(auth);
+                usernameInput.value = '';
+                avatarInput.value = '';
+                showToast('info', 'Signed Out', 'You have been logged out.');
+            } catch (err) {
+                showToast('error', 'Sign Out Error', err.message);
+            }
+        });
+
+        // --- Admin Claim & Config Handlers ---
+
+        claimAdminBtn.addEventListener('click', async () => {
+            if (!currentUser) return;
+            claimAdminBtn.disabled = true;
+            try {
+                await setDoc(configDocRef, {
+                    webhookUrl: '',
+                    siteTitle: 'Webhook Relay',
+                    welcomeMessage: 'Send custom messages & embeds to our Discord server',
+                    cooldownSeconds: 5,
+                    adminUid: currentUser.uid,
+                    adminEmail: currentUser.email || '',
+                    updatedAtMs: Date.now()
+                });
+                adminPanel.classList.remove('hidden');
+                showToast('success', 'Admin Claimed!', 'Paste your Discord Webhook URL below and click Save.');
+            } catch (err) {
+                showToast('error', 'Claim Failed', err.message);
+            } finally {
+                claimAdminBtn.disabled = false;
+            }
+        });
+
+        toggleAdminBtn.addEventListener('click', () => {
+            adminPanel.classList.toggle('hidden');
+        });
+
+        closeAdminPanelBtn.addEventListener('click', () => {
+            adminPanel.classList.add('hidden');
+        });
+
+        toggleWebhookVisibilityBtn.addEventListener('click', () => {
+            const isPwd = adminWebhookUrlInput.type === 'password';
+            adminWebhookUrlInput.type = isPwd ? 'text' : 'password';
+            webhookVisIcon.setAttribute('data-lucide', isPwd ? 'eye-off' : 'eye');
+            lucide.createIcons();
+        });
+
+        adminConfigForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser || !isAdmin) return;
+
+            const newUrl = adminWebhookUrlInput.value.trim();
+            if (newUrl && !isValidWebhookUrl(newUrl)) {
+                showToast('error', 'Invalid Webhook URL', 'Must match https://discord.com/api/webhooks/ID/TOKEN');
+                return;
+            }
+
+            saveAdminConfigBtn.disabled = true;
+            try {
+                await setDoc(configDocRef, {
+                    webhookUrl: newUrl,
+                    siteTitle: adminSiteTitleInput.value.trim() || 'Webhook Relay',
+                    welcomeMessage: adminWelcomeInput.value.trim() || 'Send custom messages & embeds to our Discord server',
+                    cooldownSeconds: Math.max(0, parseInt(adminCooldownInput.value, 10) || 0),
+                    adminUid: currentUser.uid,
+                    adminEmail: currentUser.email || '',
+                    updatedAtMs: Date.now()
+                });
+                adminPanel.classList.add('hidden');
+                showToast('success', 'Settings Saved', 'Shared webhook configuration updated for all users.');
+            } catch (err) {
+                showToast('error', 'Save Failed', err.message);
+            } finally {
+                saveAdminConfigBtn.disabled = false;
+            }
+        });
+
+        // --- Composer & Live Preview Handlers ---
+
+        toggleCustomOverrideBtn.addEventListener('click', () => {
+            customOverrideContainer.classList.toggle('hidden');
+        });
+
+        customWebhookOverrideInput.addEventListener('input', updateDestinationSummary);
+
+        syncProfileBtn.addEventListener('click', () => {
+            if (!currentUser) return;
+            usernameInput.value = currentUser.displayName || (currentUser.email ? currentUser.email.split('@')[0] : 'Member');
+            avatarInput.value = currentUser.photoURL || '';
+            updateLivePreview();
+        });
+
+        function updateLivePreview() {
+            const rawName = usernameInput.value.trim();
+            previewUsername.textContent = rawName || "Webhook Bot";
+
+            const rawAvatar = avatarInput.value.trim();
+            previewAvatar.src = rawAvatar || DEFAULT_AVATAR;
+
+            const now = new Date();
+            previewTimestamp.textContent = `Today at ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+
+            const rawContent = contentInput.value;
+            charCounter.textContent = `${rawContent.length} / 2000`;
+            charCounter.classList.toggle('text-amber-400', rawContent.length >= 1900);
+
+            if (rawContent.trim().length > 0) {
+                previewContent.textContent = rawContent;
+            } else if (!enableEmbedToggle.checked) {
+                previewContent.innerHTML = '<span class="text-discord-muted italic text-sm">Your message preview will appear here...</span>';
+            } else {
+                previewContent.textContent = '';
+            }
+
+            const embedEnabled = enableEmbedToggle.checked;
+            const title = embedTitleInput.value.trim();
+            const desc = embedDescInput.value.trim();
+            const footer = embedFooterInput.value.trim();
+            const color = embedColorInput.value;
+
+            embedColorHex.textContent = color.toUpperCase();
+
+            if (embedEnabled) {
+                previewEmbed.classList.remove('hidden');
+                previewEmbed.style.borderLeftColor = color;
+
+                previewEmbedTitle.textContent = title || (!desc && !footer ? 'Embed Title Preview' : '');
+                previewEmbedTitle.classList.toggle('hidden', !previewEmbedTitle.textContent);
+
+                previewEmbedDesc.textContent = desc || (!title && !footer ? 'Embed description text will appear here...' : '');
+                previewEmbedDesc.classList.toggle('hidden', !previewEmbedDesc.textContent);
+
+                previewEmbedFooter.textContent = footer;
+                previewEmbedFooter.classList.toggle('hidden', !footer);
+            } else {
+                previewEmbed.classList.add('hidden');
+            }
+        }
+
+        [usernameInput, avatarInput, contentInput, embedTitleInput, embedDescInput, embedFooterInput, embedColorInput].forEach((el) => {
+            el.addEventListener('input', updateLivePreview);
+        });
+
+        enableEmbedToggle.addEventListener('change', () => {
+            embedFieldsContainer.classList.toggle('hidden', !enableEmbedToggle.checked);
+            updateLivePreview();
+        });
+
+        resetFormBtn.addEventListener('click', () => {
+            contentInput.value = '';
+            embedTitleInput.value = '';
+            embedDescInput.value = '';
+            embedFooterInput.value = '';
+            embedColorInput.value = '#5865F2';
+            enableEmbedToggle.checked = false;
+            embedFieldsContainer.classList.add('hidden');
+            updateLivePreview();
+        });
+
+        // --- Send Message to Discord & Log to Firestore ---
+
+        webhookForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!currentUser) {
+                showToast('error', 'Authentication Required', 'Please log in before sending a message.');
+                return;
+            }
+
+            // Enforce Cooldown (Admins bypass cooldown)
+            if (!isAdmin && siteConfig.cooldownSeconds > 0) {
+                const elapsedSec = (Date.now() - lastSentTimestamp) / 1000;
+                if (elapsedSec < siteConfig.cooldownSeconds) {
+                    const remaining = Math.ceil(siteConfig.cooldownSeconds - elapsedSec);
+                    showToast('warning', 'Cooldown Active', `Please wait ${remaining}s before sending another message.`);
+                    return;
+                }
+            }
+
+            const overrideUrl = customWebhookOverrideInput.value.trim();
+            const targetUrl = overrideUrl || siteConfig.webhookUrl;
+
+            if (!isValidWebhookUrl(targetUrl)) {
+                showToast(
+                    'error',
+                    'Webhook Not Configured',
+                    isAdmin
+                        ? 'Open Admin Settings at the top to save your Discord Webhook URL.'
+                        : 'The site owner has not configured a Discord Webhook URL yet.'
+                );
+                return;
+            }
+
+            const content = contentInput.value.trim();
+            const username = usernameInput.value.trim();
+            const avatarUrl = avatarInput.value.trim();
+            const includeEmbed = enableEmbedToggle.checked;
+
+            const embedTitle = embedTitleInput.value.trim();
+            const embedDesc = embedDescInput.value.trim();
+            const embedFooter = embedFooterInput.value.trim();
+            const embedColorInt = parseInt(embedColorInput.value.replace('#', ''), 16);
+            const hasEmbedContent = includeEmbed && (embedTitle || embedDesc || embedFooter);
+
+            if (!content && !hasEmbedContent) {
+                showToast('error', 'Empty Message', 'Enter message content or fill out at least one embed field.');
+                return;
+            }
+
+            const payload = {};
+            if (content) payload.content = content;
+            if (username) payload.username = username;
+            if (avatarUrl) payload.avatar_url = avatarUrl;
+
+            if (hasEmbedContent) {
+                const embedObj = { color: isNaN(embedColorInt) ? 5793266 : embedColorInt };
+                if (embedTitle) embedObj.title = embedTitle;
+                if (embedDesc) embedObj.description = embedDesc;
+                if (embedFooter) embedObj.footer = { text: embedFooter };
+                payload.embeds = [embedObj];
+            }
+
+            sendBtn.disabled = true;
+            sendBtnText.textContent = 'Sending...';
+
+            try {
+                const response = await fetch(targetUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    let errMsg = `HTTP ${response.status}`;
+                    try {
+                        const errJson = await response.json();
+                        if (errJson && errJson.message) errMsg = errJson.message;
+                    } catch (_) {}
+                    throw new Error(errMsg);
+                }
+
+                lastSentTimestamp = Date.now();
+
+                // Log delivered message to Firestore
+                await addDoc(messagesColRef, {
+                    senderUid: currentUser.uid,
+                    senderName: currentUser.displayName || currentUser.email || 'Verified User',
+                    webhookUsername: username || 'Webhook Bot',
+                    content: content,
+                    embedTitle: hasEmbedContent ? embedTitle : '',
+                    embedDescription: hasEmbedContent ? embedDesc : '',
+                    status: 'delivered',
+                    isCustomTarget: Boolean(overrideUrl),
+                    createdAtMs: lastSentTimestamp
+                });
+
+                showToast('success', 'Delivered to Discord!', 'Your message was sent and logged to the activity feed.');
+
+                // Clear message inputs
+                contentInput.value = '';
+                embedTitleInput.value = '';
+                embedDescInput.value = '';
+                embedFooterInput.value = '';
+                updateLivePreview();
+            } catch (err) {
+                showToast('error', 'Delivery Failed', err.message);
+            } finally {
+                sendBtn.disabled = false;
+                sendBtnText.textContent = 'Send to Discord';
+            }
+        });
+
+        // Start Application
+        bootstrapAuth();
+    </script>
+</body>
+</html>
